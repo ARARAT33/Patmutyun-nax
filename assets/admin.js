@@ -85,26 +85,42 @@ function collection(type){
   const items=db[type]||[];
   const key=type==='quotes'?'text':'title';
   const label=type==='articles'?'նյութ':type==='archive'?'պահոցի նյութ':'խոսք';
-  $('#workspace').innerHTML='<div class="toolbar"><div><h2>'+titles[type]+'</h2><p class="muted">Ավելացնել, խմբագրել կամ ջնջել '+label+'երը։</p></div><button class="action" id="add">＋ Ավելացնել</button></div>'+
-  '<div class="panel"><table class="data"><thead><tr><th>ՎԵՐՆԱԳԻՐ</th><th>ԿԱՏԵԳՈՐԻԱ / ՏԵՍԱԿ</th><th>ԿԱՐԳԱՎԻՃԱԿ</th><th>ԳՈՐԾՈՂՈՒԹՅՈՒՆ</th></tr></thead><tbody>'+
-  items.map(function(item,index){return '<tr><td>'+esc(item[key])+'</td><td>'+esc(item.category||item.kind||item.author||'—')+'</td><td>'+esc(item.status||'Ակտիվ')+'</td><td><button class="secondary" data-edit="'+index+'">Խմբագրել</button> <button class="danger" data-delete="'+index+'">Ջնջել</button></td></tr>'}).join('')+
-  '</tbody></table>'+(items.length?'':'<p class="muted">Նյութեր դեռ չկան։ Սեղմիր «Ավելացնել»։</p>')+'</div>';
+  const categories=[...new Set(items.map(x=>x.category||x.kind||x.author).filter(Boolean))];
+  $('#workspace').innerHTML='<div class="toolbar"><div><h2>'+titles[type]+'</h2><p class="muted">Կառավարիր '+items.length+' գրառում․ որոնիր, զտիր և խմբագրիր։</p></div><button class="action" id="add">＋ Ավելացնել</button></div>'+
+  '<div class="panel"><div class="collection-tools" style="display:flex;gap:9px;flex-wrap:wrap;margin-bottom:14px"><input id="collection-search" type="search" placeholder="Որոնել վերնագրով կամ նկարագրությամբ…" style="flex:1;min-width:190px;padding:10px;border:1px solid #dce1d8;border-radius:6px"><select id="collection-filter" style="padding:10px;border:1px solid #dce1d8;border-radius:6px;background:#fff"><option value="">Բոլոր տեսակները</option>'+categories.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('')+'</select>'+(type==='articles'?'<select id="status-filter" style="padding:10px;border:1px solid #dce1d8;border-radius:6px;background:#fff"><option value="">Բոլոր կարգավիճակները</option><option value="published">Հրապարակված</option><option value="draft">Սևագիր</option></select>':'')+'</div>'+
+  '<p id="collection-count" class="muted" aria-live="polite"></p><div style="overflow-x:auto"><table class="data"><thead><tr><th>ՎԵՐՆԱԳԻՐ</th><th>ԿԱՏԵԳՈՐԻԱ / ՏԵՍԱԿ</th><th>ԿԱՐԳԱՎԻՃԱԿ</th><th>ԳՈՐԾՈՂՈՒԹՅՈՒՆ</th></tr></thead><tbody id="collection-rows"></tbody></table></div><p id="collection-empty" class="muted" hidden>Համապատասխան նյութեր չգտնվեցին։</p></div>';
   $('#add').onclick=function(){edit(type,null)};
-  document.querySelectorAll('[data-edit]').forEach(function(button){button.onclick=function(){edit(type,items[Number(button.dataset.edit)])}});
-  document.querySelectorAll('[data-delete]').forEach(function(button){button.onclick=async function(){
-    const index=Number(button.dataset.delete);
-    if(!confirm('Ջնջե՞լ այս նյութը։'))return;
-    const item=db[type][index];
-    const fileUrl=type==='articles'?item.bookUrl:item.url;
-    if(fileUrl && fileUrl.indexOf('/files/')!==-1){
-      const key=fileUrl.split('/files/')[1];
-      try{await api('/api/admin/delete-file',{method:'POST',body:JSON.stringify({key:key})})}
-      catch(error){alert('Ֆայլը չջնջվեց․ '+error.message);return}
-    }
-    db[type].splice(index,1);
-    await save();
-    collection(type);
-  }});
+  function draw(){
+    const q=$('#collection-search').value.trim().toLocaleLowerCase('hy');
+    const cat=$('#collection-filter').value;
+    const status=$('#status-filter')?$('#status-filter').value:'';
+    const visible=items.map((item,index)=>({item,index})).filter(({item})=>{
+      const text=[item[key],item.summary,item.body,item.description,item.category,item.kind,item.author].join(' ').toLocaleLowerCase('hy');
+      return (!q||text.includes(q))&&(!cat||(item.category||item.kind||item.author)===cat)&&(!status||item.status===status);
+    });
+    $('#collection-count').textContent='Ցուցադրված է '+visible.length+' / '+items.length+' գրառում';
+    $('#collection-rows').innerHTML=visible.map(({item,index})=>'<tr><td>'+esc(item[key])+'</td><td>'+esc(item.category||item.kind||item.author||'—')+'</td><td>'+esc(item.status||(type==='quotes'?'Մեջբերում':'Ակտիվ'))+'</td><td><button class="secondary" data-edit="'+index+'">Խմբագրել</button> <button class="danger" data-delete="'+index+'">Ջնջել</button></td></tr>').join('');
+    $('#collection-empty').hidden=visible.length>0;
+    document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=function(){edit(type,items[Number(button.dataset.edit)])});
+    document.querySelectorAll('[data-delete]').forEach(button=>button.onclick=async function(){
+      const index=Number(button.dataset.delete);
+      if(!confirm('Ջնջե՞լ այս նյութը։ Այս գործողությունը հնարավոր չէ հետարկել։'))return;
+      const item=db[type][index];
+      const fileUrl=type==='articles'?item.bookUrl:item.url;
+      if(fileUrl&&fileUrl.includes('/files/')){
+        const fileKey=fileUrl.split('/files/')[1];
+        try{await api('/api/admin/delete-file',{method:'POST',body:JSON.stringify({key:fileKey})})}
+        catch(error){alert('Ֆայլը չջնջվեց․ '+error.message);return}
+      }
+      db[type].splice(index,1);
+      await save();
+      collection(type);
+    });
+  }
+  $('#collection-search').addEventListener('input',draw);
+  $('#collection-filter').addEventListener('change',draw);
+  if($('#status-filter'))$('#status-filter').addEventListener('change',draw);
+  draw();
 }
 function edit(type,item){
   const isArticle=type==='articles';
