@@ -1,1 +1,219 @@
-const API=localStorage.getItem('patmutyun_api')||'https://patmutyun-cms-api.araratavetisyan777999.workers.dev';let token=sessionStorage.getItem('patmutyun_token')||'',setup=false,db={articles:[],archive:[],quotes:[],settings:{}};const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function api(p,o={}){let r=await fetch(API+p,{...o,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(o.headers||{})}}),d=await r.json();if(!r.ok)throw Error(d.error||'Սխալ');return d}async function init(){try{let s=await api('/api/status');setup=!s.hasAdmin;$('#status').textContent='● API հասանելի է';$('#auth-title').textContent=setup?'Ստեղծել գլխավոր ադմինի հաշիվ':'Բարի վերադարձ';$('#auth-desc').textContent=setup?'Սա սկզբնական միակ գրանցումն է։ Ընտրիր առնվազն 12 նիշանոց գաղտնաբառ։':'Մուտք գործիր՝ կայքի բովանդակությունը կառավարելու համար։';$('#confirm-wrap').classList.toggle('hide',!setup);$('#submit').textContent=setup?'Ստեղծել ադմինի հաշիվ →':'Մուտք գործել →'}catch{$('#status').textContent='● API-ն դեռ կարգավորված չէ';$('#error').textContent='Cloudflare CMS API-ն դեռ տեղակայված չէ։ Նախնական կառավարման վահանակը պատրաստ է, API հասցեն կավելացվի տեղակայումից հետո։'}}$('#auth').onsubmit=async e=>{e.preventDefault();try{let password=$('#password').value;if(setup&&password!==$('#confirm').value)throw Error('Գաղտնաբառերը չեն համընկնում։');let d=await api(setup?'/api/setup':'/api/login',{method:'POST',body:JSON.stringify({email:$('#email').value,password})});token=d.token;sessionStorage.setItem('patmutyun_token',token);await enter()}catch(e){$('#error').textContent=e.message}};async function enter(){try{db=await api('/api/admin/content');$('#login').classList.add('hide');$('#workspace').classList.remove('hide');$('#logout').classList.remove('hide');tab('overview')}catch(e){$('#error').textContent=e.message}}$('#logout').onclick=()=>{sessionStorage.removeItem('patmutyun_token');location.reload()};document.querySelectorAll('aside button[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('aside button').forEach(x=>x.classList.remove('active'));b.classList.add('active');tab(b.dataset.tab)});const titles={overview:'Ընդհանուր պատկեր',articles:'Նյութեր և գրադարան',archive:'Պահոց',quotes:'Խոսքեր',design:'UI Studio',code:'Կոդային խմբագրում',settings:'Կարգավորումներ'};function tab(t){$('#title').textContent=titles[t];if(t==='overview')return overview();if(t==='design')return design();if(t==='code')return codeEditor();if(t==='settings')return settings();collection(t)}function overview(){$('#workspace').innerHTML='<p class="muted">Բարի գալուստ պատմության նախագծի կառավարման կենտրոն։</p><div class="stats"><div class="stat"><small>ՀՐԱՊԱՐԱԿՎԱԾ ՆՅՈՒԹԵՐ</small><strong>'+db.articles.filter(x=>x.status==='published').length+'</strong></div><div class="stat"><small>ՊԱՀՈՑ</small><strong>'+db.archive.length+'</strong></div><div class="stat"><small>ԽՈՍՔԵՐ</small><strong>'+db.quotes.length+'</strong></div><div class="stat"><small>ԿԱՅՔ</small><strong style="font-size:17px">Ակտիվ</strong></div></div><div class="panel"><h3>Արագ գործողություններ</h3><button class="action" onclick="document.querySelector('[data-tab=articles]').click()">＋ Ավելացնել նյութ</button> <button class="action secondary" onclick="document.querySelector('[data-tab=design]').click()">Փոխել UI-ն</button></div><div class="panel"><b>Խորհուրդ</b><p class="muted">Նյութերը պահպանիր սևագրով, ստուգիր, հետո հրապարակիր։ Պարբերաբար ներբեռնիր պահուստային պատճենը։</p></div>'}function collection(t){let arr=db[t]||[],q=t==='articles'?'title':t==='quotes'?'text':'title',label=t==='articles'?'նյութ':t==='archive'?'պահոցի նյութ':'խոսք';$('#workspace').innerHTML='<div class="toolbar"><div><h2>'+titles[t]+'</h2><p class="muted">Ավելացնել, խմբագրել կամ ջնջել '+label+'երը։</p></div><button class="action" id="add">＋ Ավելացնել</button></div><div class="panel"><table class="data"><thead><tr><th>ՎԵՐՆԱԳԻՐ</th><th>ԿԱՏԵԳՈՐԻԱ / ՏԵՍԱԿ</th><th>ԿԱՐԳԱՎԻՃԱԿ</th><th>ԳՈՐԾՈՂՈՒԹՅՈՒՆ</th></tr></thead><tbody>'+arr.map((x,i)=>'<tr><td>'+esc(x[q])+'</td><td>'+esc(x.category||x.kind||x.author||'—')+'</td><td>'+esc(x.status||'Ակտիվ')+'</td><td><button class="secondary" data-e="'+i+'">Խմբագրել</button><button class="danger" data-d="'+i+'">Ջնջել</button></td></tr>').join('')+'</tbody></table>'+(arr.length?'':'<p class="muted">Նյութեր դեռ չկան։</p>')+'</div>';$('#add').onclick=()=>edit(t,null);document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>edit(t,arr[+b.dataset.e]));document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(confirm('Ջնջե՞լ այս նյութը։')){let i=+b.dataset.d,x=db[t][i],u=t==='articles'?x.bookUrl:x.url;if(u&&u.includes('/files/')){let key=u.split('/files/')[1];try{await api('/api/admin/delete-file',{method:'POST',body:JSON.stringify({key})})}catch(e){alert('Ֆայլը չջնջվեց․ '+e.message);return}}db[t].splice(i,1);await save();collection(t)}})}function edit(t,x){let a=t==='articles',r=t==='archive',q=x||{};$('#workspace').innerHTML='<div class="toolbar"><h2>'+(x?'Խմբագրել':'Նոր նյութ')+'</h2><button class="action secondary" id="back">← Վերադառնալ</button></div><div class="panel"><div class="grid"><label class="field full">'+(t==='quotes'?'Խոսք':'Վերնագիր')+'<input id="f-title" value="'+esc(q.title||q.text)+'"></label>'+(a?'<label class="field">Կատեգորիա<input id="f-cat" value="'+esc(q.category||'Քաղաքներ')+'"></label><label class="field">Կարգավիճակ<select id="f-status"><option value="draft">Սևագիր</option><option value="published">Հրապարակված</option></select></label><label class="field full">Նկարագրություն<textarea id="f-summary">'+esc(q.summary)+'</textarea></label><label class="field full">Ամբողջական նյութ<textarea id="f-body">'+esc(q.body)+'</textarea></label><label class="field full">Նկարի հղում<input id="f-image" value="'+esc(q.image)+'"></label><label class="field full">Գրքի կամ PDF-ի հղում<input id="f-book-url" value="'+esc(q.bookUrl||'')+'"></label><label class="field full">Գրքի Embed URL (օր. PDF viewer / Google Drive preview)<input id="f-embed" value="'+esc(q.embedUrl||'')+'"></label><label class="field full">Կամ վերբեռնել գիրք / PDF / ֆայլ<input id="f-upload" type="file" accept=".pdf,.epub,.doc,.docx,.txt,.jpg,.png,.webp"></label>':r?'<label class="field">Տեսակ<input id="f-kind" value="'+esc(q.kind||'Փաստաթուղթ')+'"></label><label class="field full">Նկարագրություն<textarea id="f-desc">'+esc(q.description)+'</textarea></label><label class="field full">Ֆայլի կամ արտաքին հղում<input id="f-url" value="'+esc(q.url||'')+'"></label><label class="field full">Embed URL (PDF viewer / քարտեզ / վիդեո)<input id="f-embed" value="'+esc(q.embedUrl||'')+'"></label><label class="field full">Կամ վերբեռնել ֆայլ<input id="f-upload" type="file" accept=".pdf,.epub,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp,.mp4"></label>':'<label class="field full">Հեղինակ / Աղբյուր<input id="f-author" value="'+esc(q.author)+'"></label>')+'</div><p class="muted" id="upload-state">Արտաքին հղումները կարող ես տեղադրել անմիջապես։ Ֆայլի վերբեռնումը պահանջում է միացված Cloudflare R2 պահոց։</p><div class="form-actions"><button class="action" id="save">Պահպանել</button><button class="action secondary" id="cancel">Չեղարկել</button></div></div>';$('#back').onclick=$('#cancel').onclick=()=>collection(t);if(a)$('#f-status').value=q.status||'draft';if(a||r)$('#f-upload').onchange=async e=>{let file=e.target.files[0];if(!file)return;$('#upload-state').textContent='Վերբեռնվում է…';try{let fd=new FormData();fd.append('file',file);let res=await fetch(API+'/api/admin/upload',{method:'POST',headers:{Authorization:'Bearer '+token},body:fd});let d=await res.json();if(!res.ok)throw Error(d.error||'Վերբեռնումը ձախողվեց');$(a?'#f-book-url':'#f-url').value=d.url;$('#upload-state').textContent='Վերբեռնվեց․ '+d.name}catch(e){$('#upload-state').textContent=e.message}};$('#save').onclick=async()=>{let title=$('#f-title').value.trim();if(!title)return alert('Վերնագիրը պարտադիր է։');let v={...q,id:q.id||crypto.randomUUID()};if(a)Object.assign(v,{title,category:$('#f-cat').value,status:$('#f-status').value,summary:$('#f-summary').value,body:$('#f-body').value,image:$('#f-image').value,bookUrl:$('#f-book-url').value,embedUrl:$('#f-embed').value});else if(r)Object.assign(v,{title,kind:$('#f-kind').value,description:$('#f-desc').value,url:$('#f-url').value,embedUrl:$('#f-embed').value});else Object.assign(v,{text:title,author:$('#f-author').value});if(x)db[t][db[t].findIndex(z=>z.id===x.id)]=v;else db[t].push(v);await save();collection(t)}}async function save(){try{await api('/api/admin/content',{method:'PUT',body:JSON.stringify(db)});alert('Պահպանվեց։')}catch(e){alert(e.message)}}function design(){$('#workspace').innerHTML='<div class="toolbar"><h2>UI Studio</h2></div><div class="panel"><div class="grid"><label class="field">Գլխավոր վերնագիր<input id="hero-title" value="'+esc(db.settings.heroTitle||'Պատմությունը մեր հիշողության կենդանի ձայնն է')+'"></label><label class="field">Շեշտադրման գույն<input id="gold" type="color" value="'+esc(db.settings.gold||'#c4a36b')+'"></label><label class="field full">Նկարագրություն<textarea id="hero-copy">'+esc(db.settings.heroCopy||'')+'</textarea></label></div><button class="action" id="save-ui">Պահպանել UI-ն</button><p class="notice">Նախնական տարբերակում հնարավոր է խմբագրել հիմնական տեքստերն ու գույնը։ Լիարժեք քաշել-գցել էջերի խմբագրիչը հաջորդ փուլում է։</p></div>';$('#save-ui').onclick=async()=>{db.settings.heroTitle=$('#hero-title').value;db.settings.gold=$('#gold').value;db.settings.heroCopy=$('#hero-copy').value;save()}}function codeEditor(){$('#workspace').innerHTML='<div class="toolbar"><div><h2>Բովանդակության կոդային խմբագրում</h2><p class="muted">Փոփոխիր ամբողջ CMS տվյալները JSON ձևաչափով։</p></div></div><div class="panel"><textarea id="json-code" spellcheck="false" style="width:100%;min-height:65vh;font:12px/1.6 monospace;padding:16px;border:1px solid #dce1d8;background:#fbfcf9">'+esc(JSON.stringify(db,null,2))+'</textarea><div class="form-actions"><button class="action" id="code-save">Ստուգել և պահպանել</button><button class="action secondary" id="code-reset">Վերականգնել վերջին պահվածը</button></div><p class="notice">Կոդային ռեժիմը խմբագրում է բովանդակության JSON-ը, ոչ թե կայքի ծրագրային աղբյուրները։ Կայքի HTML/CSS/JS աղբյուրները մնում են GitHub պահոցում՝ տարբերակների պատմությամբ։</p></div>';$('#code-save').onclick=async()=>{try{let v=JSON.parse($('#json-code').value);for(let k of ['articles','archive','quotes'])if(!Array.isArray(v[k]))throw Error(k+' դաշտը պետք է լինի զանգված։');if(!v.settings||typeof v.settings!=='object')v.settings={};db=v;await save();tab('overview')}catch(e){alert('JSON սխալ․ '+e.message)}};$('#code-reset').onclick=()=>codeEditor()}function settings(){$('#workspace').innerHTML='<div class="toolbar"><h2>Կարգավորումներ</h2></div><div class="panel"><label class="field">Cloudflare API հասցե<input id="api-url" value="'+esc(API)+'"></label><button class="action" id="set-api">Պահպանել հասցեն</button></div><div class="panel"><h3>Պահուստավորում</h3><p class="muted">Ներբեռնիր բոլոր նյութերի JSON պատճենը։</p><button class="action secondary" id="backup">Ներբեռնել պահուստային պատճենը</button></div><div class="panel"><p class="notice">Գաղտնաբառը պահվում է PBKDF2 հեշով։ Մուտքի սեսիան սահմանափակված է ժամկետով։ Երբեք մի՛ տեղադրիր գաղտնաբառերը GitHub ֆայլերում։</p></div>';$('#set-api').onclick=()=>{localStorage.setItem('patmutyun_api',$('#api-url').value.replace(/\/$/,''));location.reload()};$('#backup').onclick=()=>{let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=u;a.download='patmutyun-backup.json';a.click();URL.revokeObjectURL(u)}}if(token)enter();else init();
+const API=localStorage.getItem('patmutyun_api')||'https://patmutyun-cms-api.araratavetisyan777999.workers.dev';
+let token=sessionStorage.getItem('patmutyun_token')||'';
+let setup=false;
+let db={articles:[],archive:[],quotes:[],settings:{}};
+const $=function(s){return document.querySelector(s)};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+async function api(path,options){
+  options=options||{};
+  const headers=Object.assign({},options.headers||{});
+  if(options.body && !(options.body instanceof FormData)) headers['Content-Type']='application/json';
+  if(token) headers.Authorization='Bearer '+token;
+  const response=await fetch(API+path,{method:options.method||'GET',headers:headers,body:options.body});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error||'Հարցումը ձախողվեց');
+  return data;
+}
+async function init(){
+  try{
+    const status=await api('/api/status');
+    setup=!status.hasAdmin;
+    $('#status').textContent='● API հասանելի է';
+    $('#auth-title').textContent=setup?'Ստեղծել գլխավոր ադմինի հաշիվ':'Բարի վերադարձ';
+    $('#auth-desc').textContent=setup?'Սա առաջին և միակ ադմինի գրանցումն է։ Ընտրիր առնվազն 12 նիշանոց գաղտնաբառ։':'Մուտք գործիր՝ կայքը կառավարելու համար։';
+    $('#confirm-wrap').classList.toggle('hide',!setup);
+    $('#submit').textContent=setup?'Ստեղծել ադմինի հաշիվ →':'Մուտք գործել →';
+  }catch(error){
+    $('#status').textContent='● API կապի սխալ';
+    $('#error').textContent='Չհաջողվեց կապ հաստատել CMS API-ի հետ։ Թարմացրու էջը կամ ստուգիր API հասցեն Կարգավորումներում։';
+  }
+}
+$('#auth').addEventListener('submit',async function(event){
+  event.preventDefault();
+  try{
+    const password=$('#password').value;
+    if(setup && password!==$('#confirm').value) throw new Error('Գաղտնաբառերը չեն համընկնում։');
+    const data=await api(setup?'/api/setup':'/api/login',{method:'POST',body:JSON.stringify({email:$('#email').value,password:password})});
+    token=data.token;
+    sessionStorage.setItem('patmutyun_token',token);
+    await enter();
+  }catch(error){$('#error').textContent=error.message}
+});
+async function enter(){
+  try{
+    db=await api('/api/admin/content');
+    if(!db.articles)db.articles=[];
+    if(!db.archive)db.archive=[];
+    if(!db.quotes)db.quotes=[];
+    if(!db.settings)db.settings={};
+    $('#login').classList.add('hide');
+    $('#workspace').classList.remove('hide');
+    $('#logout').classList.remove('hide');
+    selectTab('overview');
+  }catch(error){$('#error').textContent=error.message}
+}
+$('#logout').addEventListener('click',function(){
+  sessionStorage.removeItem('patmutyun_token');
+  location.reload();
+});
+const titles={overview:'Ընդհանուր պատկեր',articles:'Նյութեր և գրադարան',archive:'Պահոց',quotes:'Խոսքեր',design:'UI Studio',code:'Կոդային խմբագրում',settings:'Կարգավորումներ'};
+document.querySelectorAll('aside button[data-tab]').forEach(function(button){
+  button.addEventListener('click',function(){selectTab(button.dataset.tab)});
+});
+function selectTab(name){
+  document.querySelectorAll('aside button[data-tab]').forEach(function(button){button.classList.toggle('active',button.dataset.tab===name)});
+  $('#title').textContent=titles[name]||name;
+  if(name==='overview')return overview();
+  if(name==='design')return design();
+  if(name==='code')return codeEditor();
+  if(name==='settings')return settings();
+  return collection(name);
+}
+function overview(){
+  $('#workspace').innerHTML='<p class="muted">Բարի գալուստ պատմության նախագծի կառավարման կենտրոն։</p>'+
+  '<div class="stats">'+
+  '<div class="stat"><small>ՀՐԱՊԱՐԱԿՎԱԾ ՆՅՈՒԹԵՐ</small><strong>'+db.articles.filter(function(x){return x.status==='published'}).length+'</strong></div>'+
+  '<div class="stat"><small>ՊԱՀՈՑ</small><strong>'+db.archive.length+'</strong></div>'+
+  '<div class="stat"><small>ԽՈՍՔԵՐ</small><strong>'+db.quotes.length+'</strong></div>'+
+  '<div class="stat"><small>ԿԱՅՔ</small><strong style="font-size:17px">Ակտիվ</strong></div></div>'+
+  '<div class="panel"><h3>Արագ գործողություններ</h3><button class="action" id="quick-add">＋ Ավելացնել նյութ</button> <button class="action secondary" id="quick-design">Փոխել տեսքը</button></div>'+
+  '<div class="panel"><b>Կառավարման հնարավորություններ</b><p class="muted">Բովանդակության տեսողական խմբագրում, JSON կոդային խմբագրում, գրքերի և ֆայլերի հղումներ, embed-ներ և պահուստային պատճեն։</p></div>';
+  $('#quick-add').onclick=function(){selectTab('articles');edit('articles',null)};
+  $('#quick-design').onclick=function(){selectTab('design')};
+}
+function collection(type){
+  const items=db[type]||[];
+  const key=type==='quotes'?'text':'title';
+  const label=type==='articles'?'նյութ':type==='archive'?'պահոցի նյութ':'խոսք';
+  $('#workspace').innerHTML='<div class="toolbar"><div><h2>'+titles[type]+'</h2><p class="muted">Ավելացնել, խմբագրել կամ ջնջել '+label+'երը։</p></div><button class="action" id="add">＋ Ավելացնել</button></div>'+
+  '<div class="panel"><table class="data"><thead><tr><th>ՎԵՐՆԱԳԻՐ</th><th>ԿԱՏԵԳՈՐԻԱ / ՏԵՍԱԿ</th><th>ԿԱՐԳԱՎԻՃԱԿ</th><th>ԳՈՐԾՈՂՈՒԹՅՈՒՆ</th></tr></thead><tbody>'+
+  items.map(function(item,index){return '<tr><td>'+esc(item[key])+'</td><td>'+esc(item.category||item.kind||item.author||'—')+'</td><td>'+esc(item.status||'Ակտիվ')+'</td><td><button class="secondary" data-edit="'+index+'">Խմբագրել</button> <button class="danger" data-delete="'+index+'">Ջնջել</button></td></tr>'}).join('')+
+  '</tbody></table>'+(items.length?'':'<p class="muted">Նյութեր դեռ չկան։ Սեղմիր «Ավելացնել»։</p>')+'</div>';
+  $('#add').onclick=function(){edit(type,null)};
+  document.querySelectorAll('[data-edit]').forEach(function(button){button.onclick=function(){edit(type,items[Number(button.dataset.edit)])}});
+  document.querySelectorAll('[data-delete]').forEach(function(button){button.onclick=async function(){
+    const index=Number(button.dataset.delete);
+    if(!confirm('Ջնջե՞լ այս նյութը։'))return;
+    const item=db[type][index];
+    const fileUrl=type==='articles'?item.bookUrl:item.url;
+    if(fileUrl && fileUrl.indexOf('/files/')!==-1){
+      const key=fileUrl.split('/files/')[1];
+      try{await api('/api/admin/delete-file',{method:'POST',body:JSON.stringify({key:key})})}
+      catch(error){alert('Ֆայլը չջնջվեց․ '+error.message);return}
+    }
+    db[type].splice(index,1);
+    await save();
+    collection(type);
+  }});
+}
+function edit(type,item){
+  const isArticle=type==='articles';
+  const isArchive=type==='archive';
+  const value=item||{};
+  let fields='';
+  if(isArticle){
+    fields='<label class="field">Կատեգորիա<input id="f-category" value="'+esc(value.category||'Քաղաքներ')+'"></label>'+
+    '<label class="field">Կարգավիճակ<select id="f-status"><option value="draft">Սևագիր</option><option value="published">Հրապարակված</option></select></label>'+
+    '<label class="field full">Կարճ նկարագրություն<textarea id="f-summary">'+esc(value.summary)+'</textarea></label>'+
+    '<label class="field full">Ամբողջական նյութ<textarea id="f-body">'+esc(value.body)+'</textarea></label>'+
+    '<label class="field full">Նկարի հղում<input id="f-image" value="'+esc(value.image)+'"></label>'+
+    '<label class="field full">Գրքի կամ PDF-ի հղում<input id="f-book" value="'+esc(value.bookUrl)+'"></label>'+
+    '<label class="field full">Embed URL (PDF viewer / Google Drive preview)<input id="f-embed" value="'+esc(value.embedUrl)+'"></label>'+
+    '<label class="field full">Կամ վերբեռնել գիրք / PDF / ֆայլ<input id="f-upload" type="file" accept=".pdf,.epub,.doc,.docx,.txt,.jpg,.png,.webp"></label>';
+  }else if(isArchive){
+    fields='<label class="field">Տեսակ<input id="f-kind" value="'+esc(value.kind||'Փաստաթուղթ')+'"></label>'+
+    '<label class="field full">Նկարագրություն<textarea id="f-description">'+esc(value.description)+'</textarea></label>'+
+    '<label class="field full">Ֆայլի կամ արտաքին հղում<input id="f-url" value="'+esc(value.url)+'"></label>'+
+    '<label class="field full">Embed URL (PDF viewer / քարտեզ / վիդեո)<input id="f-embed" value="'+esc(value.embedUrl)+'"></label>'+
+    '<label class="field full">Կամ վերբեռնել ֆայլ<input id="f-upload" type="file" accept=".pdf,.epub,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp,.mp4"></label>';
+  }else{
+    fields='<label class="field full">Հեղինակ / Աղբյուր<input id="f-author" value="'+esc(value.author)+'"></label>';
+  }
+  $('#workspace').innerHTML='<div class="toolbar"><h2>'+(item?'Խմբագրել':'Նոր նյութ')+'</h2><button class="action secondary" id="back">← Վերադառնալ</button></div>'+
+  '<div class="panel"><div class="grid"><label class="field full">'+(type==='quotes'?'Խոսք':'Վերնագիր')+'<input id="f-title" value="'+esc(value.title||value.text)+'"></label>'+fields+'</div>'+
+  '<p class="muted" id="upload-state">Արտաքին հղումները կարող ես տեղադրել անմիջապես։ Ֆայլի վերբեռնումը կաշխատի R2 պահոցը միացնելուց հետո։</p>'+
+  '<div class="form-actions"><button class="action" id="save">Պահպանել</button><button class="action secondary" id="cancel">Չեղարկել</button></div></div>';
+  $('#back').onclick=function(){collection(type)};
+  $('#cancel').onclick=function(){collection(type)};
+  if(isArticle)$('#f-status').value=value.status||'draft';
+  if(isArticle||isArchive){
+    $('#f-upload').onchange=async function(event){
+      const file=event.target.files[0];
+      if(!file)return;
+      $('#upload-state').textContent='Վերբեռնվում է…';
+      try{
+        const form=new FormData();
+        form.append('file',file);
+        const result=await api('/api/admin/upload',{method:'POST',body:form});
+        if(isArticle)$('#f-book').value=result.url;
+        else $('#f-url').value=result.url;
+        $('#upload-state').textContent='Վերբեռնվեց․ '+result.name;
+      }catch(error){$('#upload-state').textContent=error.message}
+    };
+  }
+  $('#save').onclick=async function(){
+    const title=$('#f-title').value.trim();
+    if(!title){alert('Վերնագիրը պարտադիր է։');return}
+    const next=Object.assign({},value,{id:value.id||crypto.randomUUID()});
+    if(isArticle){
+      Object.assign(next,{title:title,category:$('#f-category').value,status:$('#f-status').value,summary:$('#f-summary').value,body:$('#f-body').value,image:$('#f-image').value,bookUrl:$('#f-book').value,embedUrl:$('#f-embed').value});
+    }else if(isArchive){
+      Object.assign(next,{title:title,kind:$('#f-kind').value,description:$('#f-description').value,url:$('#f-url').value,embedUrl:$('#f-embed').value});
+    }else{
+      Object.assign(next,{text:title,author:$('#f-author').value});
+    }
+    if(item){
+      const position=db[type].findIndex(function(x){return x.id===item.id});
+      db[type][position]=next;
+    }else db[type].push(next);
+    await save();
+    collection(type);
+  };
+}
+async function save(){
+  try{await api('/api/admin/content',{method:'PUT',body:JSON.stringify(db)});alert('Պահպանվեց։')}
+  catch(error){alert(error.message)}
+}
+function design(){
+  $('#workspace').innerHTML='<div class="toolbar"><h2>UI Studio</h2></div><div class="panel"><div class="grid">'+
+  '<label class="field">Գլխավոր վերնագիր<input id="hero-title" value="'+esc(db.settings.heroTitle||'Պատմությունը մեր հիշողության կենդանի ձայնն է')+'"></label>'+
+  '<label class="field">Շեշտադրման գույն<input id="gold" type="color" value="'+esc(db.settings.gold||'#c4a36b')+'"></label>'+
+  '<label class="field full">Գլխավոր նկարագրություն<textarea id="hero-copy">'+esc(db.settings.heroCopy||'')+'</textarea></label>'+
+  '</div><button class="action" id="save-ui">Պահպանել UI-ն</button><p class="notice">Այս բաժնից կարող ես փոխել գլխավոր էջի հիմնական տեքստերն ու գույնը։</p></div>';
+  $('#save-ui').onclick=async function(){
+    db.settings.heroTitle=$('#hero-title').value;
+    db.settings.gold=$('#gold').value;
+    db.settings.heroCopy=$('#hero-copy').value;
+    await save();
+  };
+}
+function codeEditor(){
+  $('#workspace').innerHTML='<div class="toolbar"><div><h2>Բովանդակության կոդային խմբագրում</h2><p class="muted">Խմբագրիր բոլոր CMS տվյալները JSON ձևաչափով։</p></div></div>'+
+  '<div class="panel"><textarea id="json-code" spellcheck="false" style="width:100%;min-height:65vh;font:12px/1.6 monospace;padding:16px;border:1px solid #dce1d8;background:#fbfcf9">'+esc(JSON.stringify(db,null,2))+'</textarea>'+
+  '<div class="form-actions"><button class="action" id="code-save">Ստուգել և պահպանել</button><button class="action secondary" id="code-reset">Վերականգնել վերջին պահվածը</button></div>'+
+  '<p class="notice">Կոդային ռեժիմը խմբագրում է բովանդակության JSON-ը։ HTML/CSS/JS ծրագրային աղբյուրները պահպանվում են GitHub-ում՝ տարբերակների պատմությամբ։</p></div>';
+  $('#code-save').onclick=async function(){
+    try{
+      const next=JSON.parse($('#json-code').value);
+      if(!Array.isArray(next.articles)||!Array.isArray(next.archive)||!Array.isArray(next.quotes))throw new Error('articles, archive և quotes դաշտերը պետք է լինեն զանգվածներ։');
+      if(!next.settings||typeof next.settings!=='object')next.settings={};
+      db=next;
+      await save();
+      selectTab('overview');
+    }catch(error){alert('JSON սխալ․ '+error.message)}
+  };
+  $('#code-reset').onclick=function(){codeEditor()};
+}
+function settings(){
+  $('#workspace').innerHTML='<div class="toolbar"><h2>Կարգավորումներ</h2></div>'+
+  '<div class="panel"><label class="field">Cloudflare CMS API հասցե<input id="api-url" value="'+esc(API)+'"></label><button class="action" id="set-api">Պահպանել հասցեն</button></div>'+
+  '<div class="panel"><h3>Պահուստավորում</h3><p class="muted">Ներբեռնիր բոլոր նյութերի JSON պատճենը։</p><button class="action secondary" id="backup">Ներբեռնել պահուստային պատճենը</button></div>'+
+  '<div class="panel"><p class="notice">Գաղտնաբառը պահվում է PBKDF2 հեշով։ Մուտքի սեսիան ժամկետային է։ Գաղտնաբառերը երբեք չեն պահվում GitHub ֆայլերում։</p></div>';
+  $('#set-api').onclick=function(){localStorage.setItem('patmutyun_api',$('#api-url').value.replace(/\/$/,''));location.reload()};
+  $('#backup').onclick=function(){
+    const link=document.createElement('a');
+    const url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));
+    link.href=url;link.download='patmutyun-backup.json';link.click();URL.revokeObjectURL(url);
+  };
+}
+if(token)enter();else init();
